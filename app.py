@@ -130,11 +130,7 @@ def build_stack_events(
     display_input_only: bool = False,
     input_symbols: Optional[Set[str]] = None,
 ) -> List[Dict[str, str]]:
-    hidden_stack_symbols = {"Z₀", "Z0", "$"}
-
     def should_show_symbol(symbol: str) -> bool:
-        if symbol in hidden_stack_symbols:
-            return False
         if not display_input_only:
             return True
         if input_symbols is None:
@@ -144,6 +140,7 @@ def build_stack_events(
     if trace is not None:
         events: List[Dict[str, str]] = []
         read_index = 0
+        simulated_stack: List[str] = []
 
         for tr in trace:
             src = str(tr.get("from", "?"))
@@ -152,16 +149,34 @@ def build_stack_events(
             pop_symbol = str(tr.get("pop", "ε"))
             push_symbols = cast(List[str], tr.get("push", []))
 
-            if pop_symbol != "ε" and should_show_symbol(pop_symbol):
-                events.append(
-                    {
-                        "action": "pop",
-                        "symbol": pop_symbol,
-                        "label": f"{src} -> {dst}: pop {pop_symbol}",
-                    }
-                )
+            if pop_symbol != "ε":
+                if simulated_stack and simulated_stack[-1] == pop_symbol:
+                    simulated_stack.pop()
+                    if should_show_symbol(pop_symbol):
+                        events.append(
+                            {
+                                "action": "pop",
+                                "symbol": pop_symbol,
+                                "label": f"{src} -> {dst}: pop {pop_symbol}",
+                            }
+                        )
+                else:
+                    # The simulator trace should keep stack-consistent pops; if not,
+                    # annotate instead of showing an incorrect pop label.
+                    current_top = simulated_stack[-1] if simulated_stack else "∅"
+                    events.append(
+                        {
+                            "action": "note",
+                            "symbol": "",
+                            "label": (
+                                f"{src} -> {dst}: expected top {pop_symbol}, "
+                                f"found {current_top}"
+                            ),
+                        }
+                    )
 
             for sym in push_symbols:
+                simulated_stack.append(sym)
                 if should_show_symbol(sym):
                     events.append(
                         {
@@ -176,7 +191,7 @@ def build_stack_events(
                 read_index += 1
                 events.append(
                     {
-                        "action": "note",
+                        "action": "consume",
                         "symbol": consumed,
                         "label": f"consume input: {consumed}",
                     }
@@ -207,14 +222,29 @@ def build_stack_events(
                     )
                 if simulated_stack and simulated_stack[-1] == pop_symbol:
                     simulated_stack.pop()
-
-            events.append(
-                {
-                    "action": "pop",
-                    "symbol": pop_symbol,
-                    "label": f"{kind}: pop {pop_symbol}",
-                }
-            )
+                    events.append(
+                        {
+                            "action": "pop",
+                            "symbol": pop_symbol,
+                            "label": f"{kind}: pop {pop_symbol}",
+                        }
+                    )
+                else:
+                    events.append(
+                        {
+                            "action": "note",
+                            "symbol": "",
+                            "label": f"{kind}: skip pop {pop_symbol} (not on top)",
+                        }
+                    )
+            else:
+                events.append(
+                    {
+                        "action": "note",
+                        "symbol": "",
+                        "label": f"{kind}: skip pop {pop_symbol} (stack empty)",
+                    }
+                )
 
         for sym in push_symbols:
             simulated_stack.append(sym)
@@ -240,8 +270,15 @@ def build_stack_events(
     return events
 
 
-def render_stack_animation(events: List[Dict[str, str]], theme: Dict[str, str]) -> None:
+def render_stack_animation(
+    events: List[Dict[str, str]], theme: Dict[str, str], show_string_tracker: bool = False
+) -> None:
     events_json = json.dumps(events)
+    string_bar_html = (
+        '<div class="string-bar">String: <span id="string-view">ε</span></div>'
+        if show_string_tracker
+        else ""
+    )
     animation_html = f"""
         <div class="stack-anim-wrap">
             <div class="stack-toolbar">
@@ -255,6 +292,7 @@ def render_stack_animation(events: List[Dict[str, str]], theme: Dict[str, str]) 
                 </label>
             </div>
             <div id="event-label" class="event-label">Press Play to animate stack operations.</div>
+            {string_bar_html}
             <div class="stack-frame">
                 <div class="stack-title">Top</div>
                 <div id="stack-view" class="stack-view"></div>
@@ -302,6 +340,13 @@ def render_stack_animation(events: List[Dict[str, str]], theme: Dict[str, str]) 
                 margin-bottom: 0.6rem;
                 color: {theme["text"]};
                 text-align: center;
+            }}
+            .string-bar {{
+                min-height: 1.3rem;
+                margin-bottom: 0.6rem;
+                color: {theme["text_muted"]};
+                text-align: center;
+                font-weight: 600;
             }}
             .stack-frame {{
                 border: 1px dashed {theme["border"]};
@@ -353,6 +398,14 @@ def render_stack_animation(events: List[Dict[str, str]], theme: Dict[str, str]) 
             const pauseBtn = document.getElementById("pause-btn");
             const resetBtn = document.getElementById("reset-btn");
             const speedRange = document.getElementById("speed-range");
+            const stringView = document.getElementById("string-view");
+            let acquiredString = "";
+
+            const updateStringView = () => {{
+                if (stringView) {{
+                    stringView.textContent = acquiredString.length ? acquiredString : "ε";
+                }}
+            }};
 
             const renderStack = () => {{
                 stackView.innerHTML = "";
@@ -370,9 +423,10 @@ def render_stack_animation(events: List[Dict[str, str]], theme: Dict[str, str]) 
                 }} else if (eventObj.action === "pop") {{
                     if (stack.length && stack[stack.length - 1] === eventObj.symbol) {{
                         stack.pop();
-                    }} else if (stack.length) {{
-                        stack.pop();
                     }}
+                }} else if (eventObj.action === "consume") {{
+                    acquiredString += eventObj.symbol;
+                    updateStringView();
                 }}
                 eventLabel.textContent = eventObj.label;
                 renderStack();
@@ -404,6 +458,8 @@ def render_stack_animation(events: List[Dict[str, str]], theme: Dict[str, str]) 
                 stop();
                 idx = 0;
                 stack.length = 0;
+                acquiredString = "";
+                updateStringView();
                 eventLabel.textContent = "Press Play to animate stack operations.";
                 renderStack();
             }});
@@ -417,6 +473,7 @@ def render_stack_animation(events: List[Dict[str, str]], theme: Dict[str, str]) 
             }});
 
             renderStack();
+            updateStringView();
         </script>
         """
     components.html(animation_html, height=430, scrolling=False)
@@ -763,6 +820,7 @@ def main() -> None:
             help="If the string is accepted by generated PDA, stack animation follows that accepting run.",
             key="runtime_anim_toggle",
         )
+        show_string_tracker = False
         input_run_text = st.text_input(
             "Input string for runtime animation (use ε for empty string)",
             value="",
@@ -781,9 +839,9 @@ def main() -> None:
                     transitions,
                     trace=cast(List[Dict[str, Any]], run_result["trace"]),
                     input_string=normalized_input,
-                    display_input_only=True,
-                    input_symbols=set(normalized_input),
+                    display_input_only=False,
                 )
+                show_string_tracker = bool(normalized_input)
             else:
                 display_value = normalized_input if normalized_input else "ε"
                 st.warning(
@@ -791,7 +849,7 @@ def main() -> None:
                     "Showing default transition animation instead."
                 )
 
-        render_stack_animation(events, theme)
+        render_stack_animation(events, theme, show_string_tracker=show_string_tracker)
 
         st.markdown("### Generated PDA Text")
         st.code(pda_to_text(pda), language="text")
