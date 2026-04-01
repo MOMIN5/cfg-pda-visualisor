@@ -16,8 +16,44 @@ from core import (
     symbols_to_text,
 )
 
+LIGHT_THEME = {
+    "bg_a": "#f3fbff",
+    "bg_b": "#eef8f2",
+    "bg_c": "#fff7ee",
+    "surface": "#ffffff",
+    "surface_soft": "#f8fcff",
+    "border": "#9ec8dc",
+    "accent": "#4d9bc0",
+    "accent_soft": "#d9edf7",
+    "text": "#1f4355",
+    "text_muted": "#4d6f80",
+    "graph_node_fill": "#e2f1fb",
+    "graph_node_border": "#6ca9c7",
+    "graph_accept_fill": "#e5f7ef",
+    "graph_accept_border": "#74b99c",
+    "graph_node_text": "#1b3f52",
+}
 
-def render_graphviz(pda: Dict[str, Any]) -> None:
+DARK_THEME = {
+    "bg_a": "#0c1620",
+    "bg_b": "#121f2a",
+    "bg_c": "#1a1f2e",
+    "surface": "#1b2633",
+    "surface_soft": "#243446",
+    "border": "#4e7288",
+    "accent": "#6ab3d9",
+    "accent_soft": "#2a4359",
+    "text": "#e6f2ff",
+    "text_muted": "#a7bfd1",
+    "graph_node_fill": "#2b465e",
+    "graph_node_border": "#84bbdd",
+    "graph_accept_fill": "#2f5b53",
+    "graph_accept_border": "#8dd4b8",
+    "graph_node_text": "#e9f5ff",
+}
+
+
+def render_graphviz(pda: Dict[str, Any], theme: Dict[str, str]) -> None:
     states = cast(List[str], pda["states"])
     accept_states = set(cast(List[str], pda["accept_states"]))
     transitions = cast(List[Dict[str, Any]], pda["transitions"])
@@ -29,13 +65,18 @@ def render_graphviz(pda: Dict[str, Any]) -> None:
         "  labelloc=t;",
         "  label=\"Generated PDA from Input CFG\";",
         "  bgcolor=\"transparent\";",
-        "  node [shape=circle, style=filled, fillcolor=\"#e2f1fb\", color=\"#6ca9c7\", fontcolor=\"#1b3f52\"];",
+        (
+            "  node [shape=circle, style=filled, "
+            f"fillcolor=\"{theme['graph_node_fill']}\", "
+            f"color=\"{theme['graph_node_border']}\", "
+            f"fontcolor=\"{theme['graph_node_text']}\"];"
+        ),
     ]
 
     for state in states:
         if state in accept_states:
             lines.append(
-                f"  {state} [label=\"{state}\", peripheries=2, fillcolor=\"#e5f7ef\", color=\"#74b99c\"];"
+                f"  {state} [label=\"{state}\", peripheries=2, fillcolor=\"{theme['graph_accept_fill']}\", color=\"{theme['graph_accept_border']}\"];"
             )
         else:
             lines.append(f"  {state} [label=\"{state}\"];")
@@ -199,7 +240,7 @@ def build_stack_events(
     return events
 
 
-def render_stack_animation(events: List[Dict[str, str]]) -> None:
+def render_stack_animation(events: List[Dict[str, str]], theme: Dict[str, str]) -> None:
     events_json = json.dumps(events)
     animation_html = f"""
         <div class="stack-anim-wrap">
@@ -223,10 +264,10 @@ def render_stack_animation(events: List[Dict[str, str]]) -> None:
 
         <style>
             .stack-anim-wrap {{
-                border: 1px solid rgba(117, 170, 194, 0.45);
+                border: 1px solid {theme["border"]};
                 border-radius: 14px;
                 padding: 0.8rem;
-                background: linear-gradient(145deg, #f4fbff, #edf8f4);
+                background: linear-gradient(145deg, {theme["surface_soft"]}, {theme["accent_soft"]});
             }}
             .stack-toolbar {{
                 display: flex;
@@ -234,43 +275,45 @@ def render_stack_animation(events: List[Dict[str, str]]) -> None:
                 gap: 0.5rem;
                 align-items: center;
                 margin-bottom: 0.6rem;
+                justify-content: center;
             }}
             .stack-btn {{
-                border: 1px solid rgba(106, 166, 192, 0.45);
+                border: 1px solid {theme["border"]};
                 border-radius: 8px;
-                background: linear-gradient(180deg, #e7f4fb, #dceff5);
-                color: #1d4358;
+                background: linear-gradient(180deg, {theme["surface_soft"]}, {theme["accent_soft"]});
+                color: {theme["text"]};
                 padding: 0.3rem 0.7rem;
                 cursor: pointer;
             }}
             .stack-speed {{
                 font-size: 0.86rem;
-                color: #2f5a70;
+                color: {theme["text_muted"]};
                 display: inline-flex;
                 align-items: center;
                 gap: 0.4rem;
-                margin-left: auto;
             }}
             .speed-hint {{
                 font-size: 0.74rem;
-                color: #5f8293;
+                color: {theme["text_muted"]};
                 font-weight: 600;
             }}
             .event-label {{
                 min-height: 1.3rem;
                 margin-bottom: 0.6rem;
-                color: #24526a;
+                color: {theme["text"]};
+                text-align: center;
             }}
             .stack-frame {{
-                border: 1px dashed rgba(108, 169, 199, 0.55);
+                border: 1px dashed {theme["border"]};
                 border-radius: 12px;
                 padding: 0.6rem;
-                background: rgba(255, 255, 255, 0.72);
+                background: {theme["surface"]};
             }}
             .stack-title {{
-                color: #3f6980;
+                color: {theme["text_muted"]};
                 font-size: 0.82rem;
                 margin: 0.2rem 0;
+                text-align: center;
             }}
             .stack-view {{
                 min-height: 220px;
@@ -278,12 +321,14 @@ def render_stack_animation(events: List[Dict[str, str]]) -> None:
                 flex-direction: column-reverse;
                 gap: 0.4rem;
                 padding: 0.4rem;
+                max-width: 560px;
+                margin: 0 auto;
             }}
             .stack-item {{
-                background: linear-gradient(135deg, rgba(167, 222, 233, 0.45), rgba(176, 204, 244, 0.45));
-                border: 1px solid rgba(108, 169, 199, 0.55);
+                background: linear-gradient(135deg, {theme["accent_soft"]}, {theme["surface_soft"]});
+                border: 1px solid {theme["border"]};
                 border-radius: 8px;
-                color: #1f4256;
+                color: {theme["text"]};
                 text-align: center;
                 padding: 0.36rem 0.4rem;
                 font-weight: 600;
@@ -377,135 +422,185 @@ def render_stack_animation(events: List[Dict[str, str]]) -> None:
     components.html(animation_html, height=430, scrolling=False)
 
 
-def inject_styles() -> None:
-    st.markdown(
+def inject_styles(theme: Dict[str, str]) -> None:
+        root_vars = f"""
+                :root {{
+                        --theme-bg-a: {theme['bg_a']};
+                        --theme-bg-b: {theme['bg_b']};
+                        --theme-bg-c: {theme['bg_c']};
+                        --theme-surface: {theme['surface']};
+                        --theme-surface-soft: {theme['surface_soft']};
+                        --theme-border: {theme['border']};
+                        --theme-accent: {theme['accent']};
+                        --theme-accent-soft: {theme['accent_soft']};
+                        --theme-text: {theme['text']};
+                        --theme-text-muted: {theme['text_muted']};
+                }}
         """
-        <style>
-          @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;600&display=swap');
 
+        st.markdown(
+                """
+                <style>
+                    @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;600&display=swap');
+                """
+                + root_vars
+                + """
                     .stApp {
                         background:
-                            radial-gradient(1200px 620px at -10% -15%, rgba(157, 224, 216, 0.34), transparent 60%),
-                            radial-gradient(1100px 600px at 115% 5%, rgba(255, 214, 173, 0.34), transparent 62%),
-                            linear-gradient(145deg, #f5fbff 0%, #eef8f4 48%, #fff8ef 100%);
-                        color: #1f4355;
+                            radial-gradient(1200px 620px at -10% -15%, rgba(157, 224, 216, 0.26), transparent 60%),
+                            radial-gradient(1100px 600px at 115% 5%, rgba(255, 214, 173, 0.28), transparent 62%),
+                            linear-gradient(145deg, var(--theme-bg-a) 0%, var(--theme-bg-b) 48%, var(--theme-bg-c) 100%);
+                        color: var(--theme-text);
                         font-family: 'Space Grotesk', sans-serif;
                     }
 
                     .main .block-container {
-                        background: rgba(255, 255, 255, 0.70);
-                        border: 1px solid rgba(103, 160, 186, 0.22);
-                        border-radius: 18px;
-                        box-shadow: 0 12px 30px rgba(86, 136, 159, 0.14);
+                        background: color-mix(in srgb, var(--theme-surface) 78%, transparent);
+                        border: 1px solid color-mix(in srgb, var(--theme-border) 40%, transparent);
+                        border-radius: 20px;
+                        box-shadow: 0 12px 30px rgba(86, 136, 159, 0.12);
                         padding-top: 1.1rem;
                         padding-bottom: 1.5rem;
+                        max-width: 1180px;
+                        margin: 0 auto;
+                        animation: riseIn 700ms ease-out;
                     }
 
-          .block-container {
-            animation: riseIn 700ms ease-out;
-          }
+                    @keyframes riseIn {
+                        from { opacity: 0; transform: translateY(18px); }
+                        to { opacity: 1; transform: translateY(0); }
+                    }
 
-          @keyframes riseIn {
-            from { opacity: 0; transform: translateY(18px); }
-            to { opacity: 1; transform: translateY(0); }
-          }
+                    h1, h2, h3 {
+                        text-align: center;
+                        color: var(--theme-text);
+                    }
 
-          .hero {
-                        border: 1px solid rgba(105, 166, 194, 0.35);
-            border-radius: 16px;
-            padding: 1rem 1.2rem;
-                        background: linear-gradient(120deg, rgba(231, 246, 255, 0.92), rgba(232, 246, 240, 0.88));
+                    p, label {
+                        color: var(--theme-text-muted);
+                    }
+
+                    .stTextArea > div,
+                    .stTextInput > div {
+                        max-width: 920px;
+                        margin-left: auto;
+                        margin-right: auto;
+                    }
+
+                    [data-testid="column"] > div {
+                        max-width: 620px;
+                        margin-left: auto;
+                        margin-right: auto;
+                    }
+
+                    [data-testid="stHorizontalBlock"] {
+                        justify-content: center;
+                    }
+
+                    [data-testid="stDataFrame"],
+                    [data-testid="stGraphVizChart"] {
+                        max-width: 980px;
+                        margin-left: auto;
+                        margin-right: auto;
+                    }
+
+                    .hero {
+                        border: 1px solid color-mix(in srgb, var(--theme-border) 54%, transparent);
+                        border-radius: 16px;
+                        padding: 1rem 1.2rem;
+                        background: linear-gradient(120deg, var(--theme-surface-soft), var(--theme-accent-soft));
                         box-shadow: 0 12px 24px rgba(94, 148, 172, 0.16);
-            margin-bottom: 1rem;
-          }
+                        margin-bottom: 1rem;
+                        text-align: center;
+                    }
 
-          .hero h1 {
-            margin: 0;
-            font-size: 1.7rem;
-            letter-spacing: 0.02em;
-                        color: #1c3f53;
-          }
+                    .hero h1 {
+                        margin: 0;
+                        font-size: 1.7rem;
+                        letter-spacing: 0.02em;
+                        color: var(--theme-text);
+                    }
 
-          .hero p {
-            margin: 0.4rem 0 0;
-                        color: #3a6072;
-          }
+                    .hero p {
+                        margin: 0.4rem 0 0;
+                        color: var(--theme-text-muted);
+                    }
 
-          .chip {
-            display: inline-block;
-            margin: 0 0.4rem 0.4rem 0;
-            padding: 0.28rem 0.6rem;
-            border-radius: 999px;
-                        background: rgba(152, 212, 229, 0.25);
-                        border: 1px solid rgba(101, 164, 192, 0.5);
-                        color: #21506a;
-            font-size: 0.8rem;
-            animation: pulseGlow 2.2s ease-in-out infinite;
-          }
+                    .chip {
+                        display: inline-block;
+                        margin: 0 0.4rem 0.4rem 0;
+                        padding: 0.28rem 0.6rem;
+                        border-radius: 999px;
+                        background: color-mix(in srgb, var(--theme-accent-soft) 80%, white);
+                        border: 1px solid color-mix(in srgb, var(--theme-border) 62%, transparent);
+                        color: var(--theme-text);
+                        font-size: 0.8rem;
+                        animation: pulseGlow 2.2s ease-in-out infinite;
+                    }
 
-          .mono {
-            font-family: 'IBM Plex Mono', monospace;
-            white-space: pre-wrap;
-                        background: rgba(247, 253, 255, 0.96);
-                        border: 1px solid rgba(116, 174, 201, 0.38);
-            border-radius: 12px;
-            padding: 0.75rem;
-                        color: #1c4255;
-          }
+                    .mono {
+                        font-family: 'IBM Plex Mono', monospace;
+                        white-space: pre-wrap;
+                        background: color-mix(in srgb, var(--theme-surface-soft) 90%, white);
+                        border: 1px solid color-mix(in srgb, var(--theme-border) 58%, transparent);
+                        border-radius: 12px;
+                        padding: 0.75rem;
+                        color: var(--theme-text);
+                        max-width: 920px;
+                        margin-left: auto;
+                        margin-right: auto;
+                    }
 
                     .stTextArea [data-baseweb="base-input"] {
                         border-radius: 12px;
                         overflow: hidden;
-                                                background: #fcfeff;
-                                                border: 1px solid rgba(110, 167, 193, 0.42);
-                                                box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.75);
+                        background: var(--theme-surface);
+                        border: 1px solid color-mix(in srgb, var(--theme-border) 65%, transparent);
+                        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.75);
                     }
 
                     .stTextArea textarea {
-                                                background: #fcfeff !important;
-                                                color: #1f4255 !important;
-                                                caret-color: #126c96 !important;
+                        background: var(--theme-surface) !important;
+                        color: var(--theme-text) !important;
+                        caret-color: var(--theme-accent) !important;
                         border: 0 !important;
                         border-radius: 12px !important;
-                                                scrollbar-color: rgba(111, 173, 199, 0.7) #fcfeff;
+                        scrollbar-color: color-mix(in srgb, var(--theme-border) 72%, transparent) var(--theme-surface);
                     }
 
-                    .stTextArea textarea::-webkit-resizer {
-                                                background: #fcfeff;
-                        border: 0;
-                    }
-
+                    .stTextArea textarea::-webkit-resizer,
                     .stTextArea textarea::-webkit-scrollbar-corner {
-                                                background: #fcfeff;
+                        background: var(--theme-surface);
+                        border: 0;
                     }
 
                     .stTextArea textarea:focus {
                         outline: none;
-                                                box-shadow: inset 0 0 0 1px rgba(92, 164, 194, 0.45);
+                        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--theme-accent) 52%, transparent);
                     }
 
-                                        .stButton > button {
-                                                background: linear-gradient(145deg, #e7f4fb, #e8f5ee);
-                                                color: #21485c;
-                                                border: 1px solid rgba(104, 164, 192, 0.45);
-                                                border-radius: 10px;
-                                                font-weight: 600;
-                                        }
+                    .stButton > button {
+                        background: linear-gradient(145deg, var(--theme-surface-soft), var(--theme-accent-soft));
+                        color: var(--theme-text);
+                        border: 1px solid color-mix(in srgb, var(--theme-border) 70%, transparent);
+                        border-radius: 10px;
+                        font-weight: 600;
+                    }
 
-                                        .stButton > button:hover {
-                                                border-color: rgba(83, 148, 178, 0.7);
-                                                box-shadow: 0 6px 14px rgba(92, 144, 170, 0.2);
-                                        }
+                    .stButton > button:hover {
+                        border-color: color-mix(in srgb, var(--theme-accent) 70%, transparent);
+                        box-shadow: 0 6px 14px rgba(92, 144, 170, 0.2);
+                    }
 
-          @keyframes pulseGlow {
+                    @keyframes pulseGlow {
                         0% { box-shadow: 0 0 0 rgba(108, 174, 200, 0.0); }
                         50% { box-shadow: 0 0 14px rgba(108, 174, 200, 0.24); }
                         100% { box-shadow: 0 0 0 rgba(108, 174, 200, 0.0); }
-          }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+                    }
+                </style>
+                """,
+                unsafe_allow_html=True,
+        )
 
 
 def render_cfg_summary(cfg: Dict[str, Any]) -> None:
@@ -536,7 +631,10 @@ def render_cfg_summary(cfg: Dict[str, Any]) -> None:
 
 def main() -> None:
     st.set_page_config(page_title="CFG ⇄ PDA Visual Converter", page_icon="🔁", layout="wide")
-    inject_styles()
+
+    theme_base = str(st.get_option("theme.base") or "light").lower()
+    theme = DARK_THEME if theme_base == "dark" else LIGHT_THEME
+    inject_styles(theme)
 
     st.markdown(
         """
@@ -552,11 +650,15 @@ def main() -> None:
         st.session_state.last_pda = None
     if "last_cfg" not in st.session_state:
         st.session_state.last_cfg = None
+    if "last_cfg_from_pda" not in st.session_state:
+        st.session_state.last_cfg_from_pda = None
+    if "active_result_view" not in st.session_state:
+        st.session_state.active_result_view = None
 
     default_cfg = "S -> a S b | ε"
     default_pda = "δ(q_loop, ε, S) = (q_loop, [b S a])\nδ(q_loop, a, a) = (q_loop, [ε])"
 
-    col_cfg, col_pda = st.columns([1.25, 1], gap="large")
+    col_cfg, col_pda = st.columns(2, gap="large")
 
     with col_cfg:
         st.subheader("1) CFG -> PDA")
@@ -601,10 +703,38 @@ def main() -> None:
             pda = cfg_to_pda(cfg)
             st.session_state.last_cfg = cfg
             st.session_state.last_pda = pda
+            st.session_state.active_result_view = "cfg_to_pda"
         except ValueError as err:
             st.error(str(err))
 
-    if st.session_state.last_pda is not None and st.session_state.last_cfg is not None:
+    if run_pda_btn:
+        try:
+            transitions = parse_pda_transitions(pda_text)
+            cfg_back = pda_to_cfg_subset(transitions)
+            st.session_state.last_cfg_from_pda = cfg_back
+            st.session_state.active_result_view = "pda_to_cfg"
+        except ValueError as err:
+            st.error(str(err))
+
+    if (
+        st.session_state.active_result_view == "pda_to_cfg"
+        and st.session_state.last_cfg_from_pda is not None
+    ):
+        cfg_back = cast(Dict[str, Any], st.session_state.last_cfg_from_pda)
+
+        st.success("PDA subset transitions converted back to CFG.")
+        st.markdown("### Recovered CFG")
+        recovered = "\n".join(cast(List[str], cfg_back["lines"]))
+        st.markdown(f"<div class='mono'>{html.escape(recovered)}</div>", unsafe_allow_html=True)
+
+        st.markdown("### Reconstruction Steps")
+        for step in cast(List[str], cfg_back["steps"]):
+            st.markdown(f"- {step}")
+    elif (
+        st.session_state.active_result_view == "cfg_to_pda"
+        and st.session_state.last_pda is not None
+        and st.session_state.last_cfg is not None
+    ):
         cfg = cast(Dict[str, Any], st.session_state.last_cfg)
         pda = cast(Dict[str, Any], st.session_state.last_pda)
 
@@ -614,7 +744,7 @@ def main() -> None:
             render_cfg_summary(cfg)
         with c2:
             st.markdown("### PDA Visualization")
-            render_graphviz(pda)
+            render_graphviz(pda, theme)
 
         st.markdown("### Step-by-step Conversion")
         for step in cast(List[str], pda["steps"]):
@@ -661,26 +791,10 @@ def main() -> None:
                     "Showing default transition animation instead."
                 )
 
-        render_stack_animation(events)
+        render_stack_animation(events, theme)
 
         st.markdown("### Generated PDA Text")
         st.code(pda_to_text(pda), language="text")
-
-    if run_pda_btn:
-        try:
-            transitions = parse_pda_transitions(pda_text)
-            cfg_back = pda_to_cfg_subset(transitions)
-
-            st.success("PDA subset transitions converted back to CFG.")
-            st.markdown("### Recovered CFG")
-            recovered = "\n".join(cast(List[str], cfg_back["lines"]))
-            st.markdown(f"<div class='mono'>{html.escape(recovered)}</div>", unsafe_allow_html=True)
-
-            st.markdown("### Reconstruction Steps")
-            for step in cast(List[str], cfg_back["steps"]):
-                st.markdown(f"- {step}")
-        except ValueError as err:
-            st.error(str(err))
 
 
 if __name__ == "__main__":
