@@ -58,6 +58,7 @@ def render_graphviz(pda: Dict[str, Any], theme: Dict[str, str]) -> None:
     accept_states = set(cast(List[str], pda["accept_states"]))
     transitions = cast(List[Dict[str, Any]], pda["transitions"])
     start_state = str(pda["start_state"])
+    state_ids = {state: f"n{i}" for i, state in enumerate(states)}
 
     lines = [
         "digraph PDA {",
@@ -69,20 +70,24 @@ def render_graphviz(pda: Dict[str, Any], theme: Dict[str, str]) -> None:
             "  node [shape=circle, style=filled, "
             f"fillcolor=\"{theme['graph_node_fill']}\", "
             f"color=\"{theme['graph_node_border']}\", "
-            f"fontcolor=\"{theme['graph_node_text']}\"];"
+            f"fontcolor=\"{theme['graph_node_text']}\", "
+            "width=1.2, height=1.2, fixedsize=true];"
         ),
     ]
 
     for state in states:
+        node_id = state_ids[state]
+        safe_label = state.replace('"', '\\"')
         if state in accept_states:
             lines.append(
-                f"  {state} [label=\"{state}\", peripheries=2, fillcolor=\"{theme['graph_accept_fill']}\", color=\"{theme['graph_accept_border']}\"];"
+                f"  {node_id} [label=\"{safe_label}\", peripheries=2, fillcolor=\"{theme['graph_accept_fill']}\", color=\"{theme['graph_accept_border']}\"];"
             )
         else:
-            lines.append(f"  {state} [label=\"{state}\"];")
+            lines.append(f"  {node_id} [label=\"{safe_label}\"];")
 
     lines.append("  phantom [shape=point, width=0.1, label=\"\"];")
-    lines.append(f"  phantom -> {start_state};")
+    if start_state in state_ids:
+        lines.append(f"  phantom -> {state_ids[start_state]};")
 
     loop_labels: Dict[str, List[str]] = {}
 
@@ -97,12 +102,15 @@ def render_graphviz(pda: Dict[str, Any], theme: Dict[str, str]) -> None:
         if src == dst:
             loop_labels.setdefault(src, []).append(label_text)
         else:
-            lines.append(f"  {src} -> {dst} [label=\"{label_text}\"];")
+            if src in state_ids and dst in state_ids:
+                lines.append(f"  {state_ids[src]} -> {state_ids[dst]} [label=\"{label_text}\"];")
 
     for state, labels in loop_labels.items():
+        if state not in state_ids:
+            continue
         compact_label = "\\l".join(labels) + "\\l"
         lines.append(
-            f"  {state} -> {state} [label=\"{compact_label}\", fontsize=10, labeldistance=2.1, loopdist=1.9];"
+            f"  {state_ids[state]} -> {state_ids[state]} [label=\"{compact_label}\", fontsize=10, labeldistance=2.1, loopdist=1.9];"
         )
 
     lines.append("}")
@@ -121,6 +129,54 @@ def render_transition_table(transitions: List[Dict[str, Any]]) -> None:
         for tr in transitions
     ]
     st.dataframe(rows, use_container_width=True, hide_index=True)
+
+
+def append_cfg_token(text: str, token: str) -> str:
+    if token == "\n":
+        return text + "\n"
+    if token == " ":
+        return text + " "
+
+    if token == "->":
+        if text and not text.endswith((" ", "\n")):
+            text += " "
+        return text + "-> "
+
+    if token == "|":
+        if text and not text.endswith((" ", "\n")):
+            text += " "
+        return text + "| "
+
+    if token in {"(", ")", "[", "]"}:
+        return text + token
+
+    if text and not text.endswith((" ", "\n", "(", "[", "|")):
+        text += " "
+    return text + token
+
+
+def append_pda_token(text: str, token: str) -> str:
+    if token == "\n":
+        return text + "\n"
+    if token == " ":
+        return text + " "
+
+    if token in {",", "(", ")", "[", "]"}:
+        return text + token
+
+    if token in {"->", "="}:
+        if text and not text.endswith((" ", "\n")):
+            text += " "
+        return text + token + " "
+
+    if token == "δ(":
+        if text and not text.endswith(("\n", " ")):
+            text += " "
+        return text + "δ("
+
+    if text and not text.endswith((" ", "\n", "(", "[", ",")):
+        text += " "
+    return text + token
 
 
 def build_stack_events(
@@ -479,6 +535,388 @@ def render_stack_animation(
     components.html(animation_html, height=430, scrolling=False)
 
 
+def render_pda_transition_walkthrough(pda: Dict[str, Any], theme: Dict[str, str]) -> None:
+    states = cast(List[str], pda["states"])
+    accept_states = set(cast(List[str], pda["accept_states"]))
+    start_state = str(pda["start_state"])
+    transitions = cast(List[Dict[str, Any]], pda["transitions"])
+
+    transition_payload = [
+        {
+            "from": str(tr["from"]),
+            "to": str(tr["to"]),
+            "label": f"{tr['input']}, {tr['pop']} -> {symbols_to_text(cast(List[str], tr['push']))}",
+        }
+        for tr in transitions
+    ]
+
+    payload = {
+        "states": states,
+        "start": start_state,
+        "accept": list(accept_states),
+        "transitions": transition_payload,
+    }
+
+    anim_html = f"""
+        <div class="pda-walk-wrap">
+            <div class="pda-toolbar">
+                <button id="pda-play" class="pda-btn">Play</button>
+                <button id="pda-pause" class="pda-btn">Pause</button>
+                <button id="pda-reset" class="pda-btn">Reset</button>
+                <label class="pda-speed">Speed
+                    <input id="pda-speed" type="range" min="1" max="10" value="6" />
+                </label>
+            </div>
+
+            <div id="pda-current" class="pda-current">Press Play to start transition walkthrough.</div>
+
+            <svg id="pda-svg" viewBox="0 0 760 260" aria-label="Animated PDA walkthrough"></svg>
+
+            <div class="pda-transition-list">
+                <div class="pda-list-title">Transitions</div>
+                <ol id="pda-list"></ol>
+            </div>
+        </div>
+
+        <style>
+            .pda-walk-wrap {{
+                border: 1px solid {theme["border"]};
+                border-radius: 14px;
+                padding: 0.85rem;
+                background: linear-gradient(145deg, {theme["surface_soft"]}, {theme["accent_soft"]});
+            }}
+            .pda-toolbar {{
+                display: flex;
+                gap: 0.5rem;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: center;
+                margin-bottom: 0.6rem;
+            }}
+            .pda-btn {{
+                border: 1px solid {theme["border"]};
+                border-radius: 8px;
+                padding: 0.28rem 0.72rem;
+                background: linear-gradient(180deg, {theme["surface_soft"]}, {theme["accent_soft"]});
+                color: {theme["text"]};
+                cursor: pointer;
+                font-weight: 600;
+            }}
+            .pda-speed {{
+                color: {theme["text_muted"]};
+                font-size: 0.85rem;
+                display: inline-flex;
+                gap: 0.35rem;
+                align-items: center;
+            }}
+            .pda-current {{
+                text-align: center;
+                color: {theme["text"]};
+                min-height: 1.4rem;
+                margin-bottom: 0.5rem;
+                font-weight: 600;
+            }}
+            #pda-svg {{
+                width: 100%;
+                min-height: 250px;
+                border: 1px dashed {theme["border"]};
+                border-radius: 10px;
+                background: {theme["surface"]};
+            }}
+            .pda-edge {{
+                stroke: color-mix(in srgb, {theme["graph_node_border"]} 72%, #9db9ff);
+                stroke-width: 2;
+                fill: none;
+                opacity: 0.42;
+            }}
+            .pda-edge.active {{
+                stroke: {theme["accent"]};
+                stroke-width: 3.2;
+                opacity: 1;
+                filter: drop-shadow(0 0 4px color-mix(in srgb, {theme["accent"]} 70%, white));
+            }}
+            .pda-state {{
+                fill: {theme["graph_node_fill"]};
+                stroke: {theme["graph_node_border"]};
+                stroke-width: 2;
+            }}
+            .pda-state.accept {{
+                fill: {theme["graph_accept_fill"]};
+                stroke: {theme["graph_accept_border"]};
+            }}
+            .pda-state.active {{
+                stroke: {theme["accent"]};
+                stroke-width: 3.4;
+                filter: drop-shadow(0 0 6px color-mix(in srgb, {theme["accent"]} 65%, white));
+            }}
+            .pda-label {{
+                fill: {theme["graph_node_text"]};
+                font-size: 17px;
+                text-anchor: middle;
+                dominant-baseline: middle;
+                font-weight: 600;
+            }}
+            .pda-edge-label {{
+                fill: {theme["text_muted"]};
+                font-size: 14px;
+                text-anchor: middle;
+            }}
+            .pda-transition-list {{
+                margin-top: 0.65rem;
+                border-top: 1px solid color-mix(in srgb, {theme["border"]} 65%, transparent);
+                padding-top: 0.55rem;
+            }}
+            .pda-list-title {{
+                color: {theme["text"]};
+                font-weight: 700;
+                margin-bottom: 0.3rem;
+            }}
+            #pda-list {{
+                margin: 0;
+                padding-left: 1.2rem;
+                max-height: 150px;
+                overflow: auto;
+            }}
+            #pda-list li {{
+                color: {theme["text_muted"]};
+                margin-bottom: 0.24rem;
+                padding: 0.1rem 0.2rem;
+                border-radius: 6px;
+            }}
+            #pda-list li.active {{
+                background: color-mix(in srgb, {theme["accent_soft"]} 78%, white);
+                color: {theme["text"]};
+                font-weight: 700;
+            }}
+        </style>
+
+        <script>
+            const model = {json.dumps(payload)};
+            const svg = document.getElementById("pda-svg");
+            const listEl = document.getElementById("pda-list");
+            const currentEl = document.getElementById("pda-current");
+            const playBtn = document.getElementById("pda-play");
+            const pauseBtn = document.getElementById("pda-pause");
+            const resetBtn = document.getElementById("pda-reset");
+            const speedInput = document.getElementById("pda-speed");
+
+            const stateNodes = {{}};
+            const edgeNodes = {{}};
+            const transitionItems = [];
+
+            const width = 760;
+            const y = 135;
+            const radius = 36;
+            const leftPad = 90;
+            const rightPad = 90;
+            const spacing = model.states.length > 1
+                ? (width - leftPad - rightPad) / (model.states.length - 1)
+                : 0;
+
+            const pos = {{}};
+            model.states.forEach((state, i) => {{
+                pos[state] = {{ x: leftPad + i * spacing, y }};
+            }});
+
+            const mk = (tag, attrs = {{}}) => {{
+                const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+                Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+                return el;
+            }};
+
+            const defs = mk("defs");
+            const marker = mk("marker", {{
+                id: "pda-arrow",
+                markerWidth: 10,
+                markerHeight: 10,
+                refX: 8,
+                refY: 3,
+                orient: "auto",
+                markerUnits: "strokeWidth",
+            }});
+            marker.appendChild(mk("path", {{ d: "M0,0 L0,6 L9,3 z", fill: "#7da7c7" }}));
+            defs.appendChild(marker);
+            svg.appendChild(defs);
+
+            const edgeLabelMap = {{}};
+            model.transitions.forEach((tr) => {{
+                const key = `${{tr.from}}|${{tr.to}}`;
+                if (!edgeLabelMap[key]) edgeLabelMap[key] = [];
+                edgeLabelMap[key].push(tr.label);
+            }});
+
+            const seenEdge = new Set();
+            model.transitions.forEach((tr) => {{
+                const key = `${{tr.from}}|${{tr.to}}`;
+                if (seenEdge.has(key)) return;
+                seenEdge.add(key);
+
+                const src = pos[tr.from];
+                const dst = pos[tr.to];
+                if (!src || !dst) return;
+
+                let edge;
+                let lx;
+                let ly;
+                if (tr.from === tr.to) {{
+                    const d = `M ${{src.x - radius*0.55}} ${{src.y - radius*0.88}} C ${{src.x - radius*1.45}} ${{src.y - radius*2.15}}, ${{src.x + radius*1.45}} ${{src.y - radius*2.15}}, ${{src.x + radius*0.55}} ${{src.y - radius*0.88}}`;
+                    edge = mk("path", {{ d, class: "pda-edge", "data-key": key, "marker-end": "url(#pda-arrow)" }});
+                    lx = src.x;
+                    ly = src.y - radius * 2.15;
+                }} else {{
+                    edge = mk("line", {{
+                        x1: src.x + radius,
+                        y1: src.y,
+                        x2: dst.x - radius,
+                        y2: dst.y,
+                        class: "pda-edge",
+                        "data-key": key,
+                        "marker-end": "url(#pda-arrow)",
+                    }});
+                    lx = (src.x + dst.x) / 2;
+                    ly = src.y - 16;
+                }}
+
+                svg.appendChild(edge);
+                edgeNodes[key] = edge;
+
+                const label = mk("text", {{ x: lx, y: ly, class: "pda-edge-label" }});
+                const joined = (edgeLabelMap[key] || []).join(" | ");
+                label.textContent = joined || `${{tr.from}} -> ${{tr.to}}`;
+                svg.appendChild(label);
+            }});
+
+            model.states.forEach((state) => {{
+                const p = pos[state];
+                if (!p) return;
+                const circle = mk("circle", {{
+                    cx: p.x,
+                    cy: p.y,
+                    r: radius,
+                    class: `pda-state${{model.accept.includes(state) ? " accept" : ""}}`,
+                    "data-state": state,
+                }});
+                svg.appendChild(circle);
+
+                if (model.accept.includes(state)) {{
+                    svg.appendChild(mk("circle", {{
+                        cx: p.x,
+                        cy: p.y,
+                        r: radius - 6,
+                        fill: "none",
+                        stroke: "#8bcfb3",
+                        "stroke-width": 1.5,
+                    }}));
+                }}
+
+                const t = mk("text", {{ x: p.x, y: p.y + 1, class: "pda-label" }});
+                t.textContent = state;
+                svg.appendChild(t);
+
+                stateNodes[state] = circle;
+            }});
+
+            const start = pos[model.start];
+            if (start) {{
+                svg.appendChild(mk("line", {{
+                    x1: start.x - 76,
+                    y1: start.y,
+                    x2: start.x - radius,
+                    y2: start.y,
+                    class: "pda-edge",
+                    "marker-end": "url(#pda-arrow)",
+                }}));
+            }}
+
+            model.transitions.forEach((tr, i) => {{
+                const li = document.createElement("li");
+                li.textContent = `${{tr.from}}, ${{tr.label}}`;
+                listEl.appendChild(li);
+                transitionItems.push(li);
+            }});
+
+            let pointer = 0;
+            let phase = 0;
+            let timer = null;
+            let delay = 1000;
+
+            const clearActive = () => {{
+                Object.values(stateNodes).forEach((n) => n.classList.remove("active"));
+                Object.values(edgeNodes).forEach((n) => n.classList.remove("active"));
+                transitionItems.forEach((n) => n.classList.remove("active"));
+            }};
+
+            const resetView = () => {{
+                clearActive();
+                pointer = 0;
+                phase = 0;
+                currentEl.textContent = "Press Play to start transition walkthrough.";
+            }};
+
+            const step = () => {{
+                if (!model.transitions.length) {{
+                    currentEl.textContent = "No transitions available.";
+                    stop();
+                    return;
+                }}
+
+                if (pointer >= model.transitions.length) {{
+                    currentEl.textContent = "Walkthrough complete.";
+                    stop();
+                    return;
+                }}
+
+                const tr = model.transitions[pointer];
+                const edgeKey = `${{tr.from}}|${{tr.to}}`;
+                clearActive();
+
+                if (phase === 0) {{
+                    if (stateNodes[tr.from]) stateNodes[tr.from].classList.add("active");
+                    currentEl.textContent = `State highlight: ${{tr.from}}`;
+                    phase = 1;
+                }} else {{
+                    if (stateNodes[tr.to]) stateNodes[tr.to].classList.add("active");
+                    if (edgeNodes[edgeKey]) edgeNodes[edgeKey].classList.add("active");
+                    if (transitionItems[pointer]) transitionItems[pointer].classList.add("active");
+                    currentEl.textContent = `Transition: ${{tr.from}} -- [${{tr.label}}] -> ${{tr.to}}`;
+                    pointer += 1;
+                    phase = 0;
+                }}
+            }};
+
+            const play = () => {{
+                if (timer) return;
+                timer = setInterval(step, delay);
+            }};
+
+            const stop = () => {{
+                if (!timer) return;
+                clearInterval(timer);
+                timer = null;
+            }};
+
+            playBtn.addEventListener("click", play);
+            pauseBtn.addEventListener("click", stop);
+            resetBtn.addEventListener("click", () => {{
+                stop();
+                resetView();
+            }});
+            speedInput.addEventListener("input", (e) => {{
+                const speed = Number(e.target.value);
+                delay = 1450 - speed * 110;
+                if (timer) {{
+                    stop();
+                    play();
+                }}
+            }});
+
+            resetView();
+        </script>
+    """
+
+    components.html(anim_html, height=560, scrolling=False)
+
+
 def inject_styles(theme: Dict[str, str]) -> None:
         root_vars = f"""
                 :root {{
@@ -713,17 +1151,52 @@ def main() -> None:
         st.session_state.active_result_view = None
 
     default_cfg = "S -> a S b | ε"
-    default_pda = "δ(q_loop, ε, S) = (q_loop, [b S a])\nδ(q_loop, a, a) = (q_loop, [ε])"
+    default_pda = "δ(q₁, ε, S) = (q₁, [b S a])\nδ(q₁, a, a) = (q₁, [ε])"
+
+    if "cfg_text_input" not in st.session_state:
+        st.session_state.cfg_text_input = default_cfg
+    if "pda_text_input" not in st.session_state:
+        st.session_state.pda_text_input = default_pda
 
     col_cfg, col_pda = st.columns(2, gap="large")
 
     with col_cfg:
         st.subheader("1) CFG -> PDA")
+        st.caption("Quick CFG symbols")
+
+        symbol_rows = [
+            [("S", "S"), ("A", "A"), ("B", "B"), ("a", "a"), ("b", "b")],
+            [("->", "->"), ("|", "|"), ("ε", "ε"), ("(", "("), (")", ")"), ("New Line", "\n")],
+        ]
+
+        for row_i, row in enumerate(symbol_rows):
+            symbol_cols = st.columns(len(row))
+            for col_i, (label, token) in enumerate(row):
+                if symbol_cols[col_i].button(
+                    label,
+                    key=f"cfg_sym_{row_i}_{col_i}",
+                    use_container_width=True,
+                ):
+                    st.session_state.cfg_text_input = append_cfg_token(
+                        str(st.session_state.cfg_text_input), token
+                    )
+
+        helper_cols = st.columns(2)
+        with helper_cols[0]:
+            if st.button("Add Space", key="cfg_add_space", use_container_width=True):
+                st.session_state.cfg_text_input = append_cfg_token(
+                    str(st.session_state.cfg_text_input), " "
+                )
+        with helper_cols[1]:
+            if st.button("Clear CFG", key="cfg_clear_text", use_container_width=True):
+                st.session_state.cfg_text_input = ""
+
         cfg_text = st.text_area(
             "Grammar format: one production per line, e.g. S -> a S b | ε",
-            value=default_cfg,
+            key="cfg_text_input",
             height=180,
         )
+
         left_actions = st.columns(2)
         with left_actions[0]:
             run_cfg_btn = st.button("Convert CFG to PDA", use_container_width=True)
@@ -732,11 +1205,42 @@ def main() -> None:
 
     with col_pda:
         st.subheader("2) PDA -> CFG (subset mode)")
+        st.caption("Quick PDA symbols")
+
+        pda_symbol_rows = [
+            [("δ", "δ"), (",", ","), ("(", "("), (")", ")"), ("[", "["), ("]", "]")],
+            [("=", "="), ("->", "->"), ("ε", "ε"), ("q₀", "q₀"), ("q₁", "q₁"), ("q_f", "q_f")],
+            [("S", "S"), ("A", "A"), ("a", "a"), ("b", "b"), ("Z₀", "Z₀"), ("New Line", "\n")],
+        ]
+
+        for row_i, row in enumerate(pda_symbol_rows):
+            symbol_cols = st.columns(len(row))
+            for col_i, (label, token) in enumerate(row):
+                if symbol_cols[col_i].button(
+                    label,
+                    key=f"pda_sym_{row_i}_{col_i}",
+                    use_container_width=True,
+                ):
+                    st.session_state.pda_text_input = append_pda_token(
+                        str(st.session_state.pda_text_input), token
+                    )
+
+        pda_helpers = st.columns(2)
+        with pda_helpers[0]:
+            if st.button("Add Space", key="pda_add_space", use_container_width=True):
+                st.session_state.pda_text_input = append_pda_token(
+                    str(st.session_state.pda_text_input), " "
+                )
+        with pda_helpers[1]:
+            if st.button("Clear PDA", key="pda_clear_text", use_container_width=True):
+                st.session_state.pda_text_input = ""
+
         pda_text = st.text_area(
             "Transition format: δ(from, input, pop) = (to, [push])",
-            value=default_pda,
+            key="pda_text_input",
             height=180,
         )
+
         right_actions = st.columns(2)
         with right_actions[0]:
             run_pda_btn = st.button("Convert PDA to CFG", use_container_width=True)
@@ -803,9 +1307,14 @@ def main() -> None:
             st.markdown("### PDA Visualization")
             render_graphviz(pda, theme)
 
-        st.markdown("### Step-by-step Conversion")
-        for step in cast(List[str], pda["steps"]):
-            st.markdown(f"- {step}")
+        s1, s2 = st.columns([1, 1], gap="large")
+        with s1:
+            st.markdown("### Step-by-step Conversion")
+            for step in cast(List[str], pda["steps"]):
+                st.markdown(f"- {step}")
+        with s2:
+            st.markdown("### PDA Walkthrough Animation")
+            render_pda_transition_walkthrough(pda, theme)
 
         st.markdown("### PDA Transition Table")
         render_transition_table(cast(List[Dict[str, Any]], pda["transitions"]))

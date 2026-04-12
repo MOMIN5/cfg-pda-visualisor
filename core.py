@@ -100,7 +100,7 @@ def parse_cfg(text: str) -> Dict[str, Any]:
 
 
 def cfg_to_pda(cfg: Dict[str, Any]) -> Dict[str, Any]:
-    q_start, q_loop, q_accept = "q_start", "q_loop", "q_accept"
+    q_start, q_loop, q_accept = "q₀", "q₁", "q_f"
     bottom = "Z₀"
 
     transitions: List[Dict[str, Any]] = [
@@ -153,10 +153,10 @@ def cfg_to_pda(cfg: Dict[str, Any]) -> Dict[str, Any]:
     )
 
     steps = [
-        "Create PDA states q_start, q_loop, q_accept.",
+        f"Create PDA states {q_start}, {q_loop}, {q_accept}.",
         (
             "Add initialization transition: "
-            f"q_start, {EPS}, {EPS} -> q_loop, {bottom} {cfg['start_symbol']}"
+            f"{q_start}, {EPS}, {EPS} -> {q_loop}, {bottom} {cfg['start_symbol']}"
         ),
         (
             f"Generate production transitions from CFG ({len(productions)} total):"
@@ -167,15 +167,15 @@ def cfg_to_pda(cfg: Dict[str, Any]) -> Dict[str, Any]:
         rhs_text = symbols_to_text(p.rhs)
         push_text = symbols_to_text(list(reversed(p.rhs)))
         steps.append(
-            f"- {p.lhs} -> {rhs_text}  =>  q_loop, {EPS}, {p.lhs} -> q_loop, {push_text}"
+            f"- {p.lhs} -> {rhs_text}  =>  {q_loop}, {EPS}, {p.lhs} -> {q_loop}, {push_text}"
         )
 
     steps.append(f"Generate terminal match transitions ({len(terminals)} total):")
     for t in terminals:
-        steps.append(f"- q_loop, {t}, {t} -> q_loop, {EPS}")
+        steps.append(f"- {q_loop}, {t}, {t} -> {q_loop}, {EPS}")
 
     steps.append(
-        f"Add accept transition: q_loop, {EPS}, {bottom} -> q_accept, {EPS}"
+        f"Add accept transition: {q_loop}, {EPS}, {bottom} -> {q_accept}, {EPS}"
     )
 
     return {
@@ -269,15 +269,17 @@ def _parse_delta_transition(line: str) -> Dict[str, Any]:
 
 
 def pda_to_cfg_subset(transitions: List[Dict[str, Any]]) -> Dict[str, Any]:
+    q_loop = "q₁"
+
     production_transitions = [
         t
         for t in transitions
-        if t["input"] == EPS and t["from"] == "q_loop" and t["to"] == "q_loop" and t["pop"] != EPS
+        if t["input"] == EPS and t["from"] == q_loop and t["to"] == q_loop and t["pop"] != EPS
     ]
 
     if not production_transitions:
         raise ValueError(
-            "No grammar-like transitions detected. Expected q_loop, ε, A -> q_loop, α."
+            f"No grammar-like transitions detected. Expected {q_loop}, ε, A -> {q_loop}, α."
         )
 
     grouped: Dict[str, List[List[str]]] = {}
@@ -305,8 +307,8 @@ def pda_to_cfg_subset(transitions: List[Dict[str, Any]]) -> Dict[str, Any]:
         "start": variables[0] if variables else "S",
         "lines": lines,
         "steps": [
-            "Detect ε-transitions in q_loop that pop grammar variables.",
-            "Interpret q_loop, ε, A -> q_loop, γ as production A -> reverse(γ).",
+            f"Detect ε-transitions in {q_loop} that pop grammar variables.",
+            f"Interpret {q_loop}, ε, A -> {q_loop}, γ as production A -> reverse(γ).",
             "Group productions with the same left side using |.",
         ],
     }
