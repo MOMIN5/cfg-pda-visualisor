@@ -70,6 +70,10 @@ def parse_cfg(text: str) -> Dict[str, Any]:
         lhs = parts[0].strip()
         if not lhs:
             raise ValueError(f'Missing left-hand side in line: "{line}".')
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", lhs):
+            raise ValueError(
+                f'Invalid CFG variable "{lhs}" in line: "{line}". Use uppercase variables like S, A, B.'
+            )
 
         if lhs not in variable_set:
             variable_set.add(lhs)
@@ -90,6 +94,11 @@ def parse_cfg(text: str) -> Dict[str, Any]:
             if sym not in variable_set and sym not in terminal_set:
                 terminal_set.add(sym)
                 terminals.append(sym)
+
+    if variables[0] != "S":
+        raise ValueError(
+            'Invalid CFG: first production must use start symbol S (example: "S -> a S b | ε").'
+        )
 
     return {
         "variables": variables,
@@ -221,6 +230,11 @@ def parse_pda_transitions(text: str) -> List[Dict[str, Any]]:
         from_state, input_raw, pop_raw = left_parts
         to_state, push_raw = right_parts
 
+        if not from_state or not to_state:
+            raise ValueError(f'Invalid PDA transition (missing state) in: "{line}"')
+        if from_state.isspace() or to_state.isspace():
+            raise ValueError(f'Invalid PDA transition (blank state) in: "{line}"')
+
         input_sym = normalize_epsilon(input_raw)
         pop_sym = normalize_epsilon(pop_raw)
         push_norm = normalize_epsilon(push_raw)
@@ -280,6 +294,15 @@ def pda_to_cfg_subset(transitions: List[Dict[str, Any]]) -> Dict[str, Any]:
     if not production_transitions:
         raise ValueError(
             f"No grammar-like transitions detected. Expected {q_loop}, ε, A -> {q_loop}, α."
+        )
+
+    has_start_symbol_transition = any(cast(str, t["pop"]) == "S" for t in production_transitions)
+    if not has_start_symbol_transition:
+        raise ValueError(
+            (
+                "Invalid PDA for subset conversion: missing start-variable transition with S. "
+                f"Add a transition like {q_loop}, ε, S -> {q_loop}, α."
+            )
         )
 
     grouped: Dict[str, List[List[str]]] = {}

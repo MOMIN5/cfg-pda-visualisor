@@ -1181,6 +1181,9 @@ def main() -> None:
                         str(st.session_state.cfg_text_input), token
                     )
 
+        # Keep textareas aligned: PDA keypad has one additional symbol row.
+        st.markdown("<div style='height: 56px;'></div>", unsafe_allow_html=True)
+
         helper_cols = st.columns(2)
         with helper_cols[0]:
             if st.button("Add Space", key="cfg_add_space", use_container_width=True):
